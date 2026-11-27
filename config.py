@@ -7,6 +7,9 @@ class BaseConfig:
     SESSION_COOKIE_NAME = 'noise_session'
     SESSION_COOKIE_SAMESITE = 'Lax'
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    # Shared secret the storefront sends (X-API-Key) when writing to the engine's
+    # product API. Must match the storefront's ENGINE_API_KEY.
+    ENGINE_API_KEY = os.environ.get('ENGINE_API_KEY', 'noise-engine-shared-key-2026')
 
 class DevelopmentConfig(BaseConfig):
     DEBUG = True

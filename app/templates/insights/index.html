@@ -183,8 +183,8 @@
             <span class="badge badge-neutral text-xs font-mono">VOLUME</span>
         </div>
         <div class="kpi-info mt-2">
-            <span class="kpi-val">{{ "%02d"|format(recent_queries|length) if recent_queries|length < 100 else recent_queries|length }}</span>
-            <span class="kpi-label">RECENT SEARCHES</span>
+            <span class="kpi-val">{{ "%02d"|format(total_searches_logged) if total_searches_logged < 100 else total_searches_logged }}</span>
+            <span class="kpi-label">TOTAL SEARCHES</span>
         </div>
     </div>
 

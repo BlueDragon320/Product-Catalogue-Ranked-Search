@@ -51,6 +51,9 @@ def sso():
     Single Sign-On endpoint for unified authentication between e-commerce store and ranking engine.
     """
     next_url = request.args.get('next') or url_for('admin.index')
+    # Only allow same-site redirect targets (no open redirect to another host).
+    if urlparse(next_url).netloc != '':
+        next_url = url_for('admin.index')
     if current_user.is_authenticated:
         return redirect(next_url)
     if session.get('admin_logged_in'):

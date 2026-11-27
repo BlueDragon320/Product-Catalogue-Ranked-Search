@@ -1,7 +1,8 @@
 import math
+import json
 from datetime import datetime, date, timezone
 from flask import jsonify, request
-from flask_login import login_required
+from flask_login import login_required, current_user
 from sqlalchemy.orm import joinedload
 from app import db
 from app.models import Company, Category, Attribute, Product, ProductAttrValue, SponsoredPlacement, SearchLog
@@ -26,6 +27,16 @@ def get_request_company_id():
 # Internal Admin Weight Calibration Endpoints (FR-3, NFR-5.1)
 # -----------------------------------------------------------------------------
 
+def _category_in_scope(category_id):
+    """A tenant admin may only read/validate weights for their own company's categories."""
+    cat = db.session.get(Category, category_id)
+    if cat is None:
+        return False
+    if getattr(current_user, 'is_superadmin', False):
+        return True
+    return cat.company_id == getattr(current_user, 'company_id', None)
+
+
 @api.route('/weight-total/<int:category_id>', methods=['GET'])
 @login_required
 def weight_total(category_id):
@@ -33,6 +44,8 @@ def weight_total(category_id):
     Returns the current sum of active attribute weights for a category.
     Used by the admin panel's live weight indicator.
     """
+    if not _category_in_scope(category_id):
+        return jsonify({'error': 'FORBIDDEN', 'message': 'Category not in your scope.'}), 403
     attributes = Attribute.query.filter_by(
         category_id=category_id,
         is_active=True
@@ -54,11 +67,21 @@ def weight_validate():
     Validates if changing a specific attribute's weight would keep total at 100%.
     Accepts JSON: {category_id, attribute_id (optional), new_weight}
     """
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
     category_id = data.get('category_id')
     attribute_id = data.get('attribute_id')
-    new_weight = float(data.get('new_weight', 0))
-    
+    try:
+        attribute_id = int(attribute_id) if attribute_id is not None else None
+    except (ValueError, TypeError):
+        attribute_id = None
+    try:
+        new_weight = float(data.get('new_weight', 0))
+    except (ValueError, TypeError):
+        new_weight = 0.0
+
+    if category_id is None or not _category_in_scope(category_id):
+        return jsonify({'error': 'FORBIDDEN', 'message': 'Category not in your scope.'}), 403
+
     attributes = Attribute.query.filter_by(category_id=category_id, is_active=True).all()
     total = sum(a.weight for a in attributes if a.attribute_id != attribute_id)
     projected_total = total + new_weight
@@ -146,7 +169,7 @@ def search_products():
             }), 400
 
     try:
-        limit = min(int(request.args.get('limit') or req_json.get('limit') or 20), 100)
+        limit = min(max(int(request.args.get('limit') or req_json.get('limit') or 20), 1), 100)
     except (ValueError, TypeError):
         limit = 20
     try:
@@ -161,6 +184,12 @@ def search_products():
         inc_sponsors = str(inc_sponsors_param).lower() not in ['false', '0', 'no']
 
     custom_weights = req_json.get('custom_weights') or request.args.get('custom_weights')
+    # A GET request passes custom_weights as a JSON string; decode it so personalisation applies.
+    if isinstance(custom_weights, str):
+        try:
+            custom_weights = json.loads(custom_weights)
+        except (ValueError, TypeError):
+            custom_weights = None
 
     company_cat_ids = [c.category_id for c in Category.query.filter_by(company_id=company_id).all()]
     if category_id and category_id not in company_cat_ids:
@@ -259,10 +288,12 @@ def search_products():
                         )
                     ).all()
 
-            # 5. Category name match
+            # 5. Category name match (stay within the categories in scope, so a
+            # query inside a selected category can't return another category's products)
             if not matched_products:
                 cat_ids = [c.category_id for c in Category.query.filter(
                     Category.company_id == company_id,
+                    Category.category_id.in_(target_cat_ids),
                     or_(Category.name.ilike(f'%{clean_q}%'), Category.name.ilike(f'%{collapsed_q}%'))
                 ).all()]
                 if cat_ids:
@@ -339,6 +370,9 @@ def search_products():
                 matched_products = filtered_prods
 
     # Dynamic Weight Personalization OR Default Scored Ranking
+    # Maps product_id -> personalised score; empty when default weights are used,
+    # so callers fall back to the stored composite_score.
+    custom_scores = {}
     if custom_weights and isinstance(custom_weights, dict) and category_id:
         try:
             parsed_weights = {}
@@ -394,6 +428,7 @@ def search_products():
             )
         )
         ranked_items = [item['product'] for item in scored_products]
+        custom_scores = {item['product'].product_id: item['composite_score'] for item in scored_products}
     else:
         ranked_items = apply_tiebreak_sort(matched_products)
 
@@ -426,19 +461,29 @@ def search_products():
                 'is_sponsored': (p.product_id in sponsor_pids) or bool(getattr(p, 'is_sponsored', False))
             })
 
-    # When not using 1:5 interleaving, ensure sponsored items partition to the top; if inc_sponsors is False, strip sponsored items
+    # include_sponsors=false removes sponsored items from the results (per spec/FR).
+    # For category-less searches, apply the same 1:5 capped interleaving instead of
+    # floating every sponsor to the top uncapped.
     if not inc_sponsors:
         final_ranked_results = [item for item in final_ranked_results if not item['is_sponsored']]
     elif not category_id:
-        sponsors = [item for item in final_ranked_results if item['is_sponsored']]
-        organics = [item for item in final_ranked_results if not item['is_sponsored']]
-        final_ranked_results = sponsors + organics
+        sponsor_set = [item['product'] for item in final_ranked_results if item['is_sponsored']]
+        placed = insert_sponsored_placements(ranked_items, sponsor_set, slots_per_group=5)
+        final_ranked_results = [
+            {'product': entry['product'], 'is_sponsored': entry['is_sponsored']}
+            for entry in placed
+        ]
 
-    # Telemetry: Track search count & record SearchLog
-    for item in final_ranked_results:
-        p = item['product']
-        p.search_count = (p.search_count or 0) + 1
-    
+    # Pagination slice
+    paginated_results = final_ranked_results[offset:offset + limit]
+
+    # Telemetry: count a search only for an actual query, and only for the products
+    # shown on this page (not every product in the catalogue on a blank browse).
+    if q:
+        for item in paginated_results:
+            p = item['product']
+            p.search_count = (p.search_count or 0) + 1
+
     log_entry = SearchLog(
         query_text=q or "*",
         category_id=category_id,
@@ -448,9 +493,6 @@ def search_products():
     )
     db.session.add(log_entry)
     db.session.commit()
-
-    # Pagination slice
-    paginated_results = final_ranked_results[offset:offset + limit]
 
     # Eager load ProductAttrValue and Attribute for the paginated slice
     page_pids = [item['product'].product_id for item in paginated_results]
@@ -533,8 +575,8 @@ def search_products():
             'image_url': prod.image_url,
             'category_id': prod.category_id,
             'category_name': prod_cat.name if prod_cat else None,
-            'composite_score': prod.composite_score,
-            'score_pct': format_score_display(prod.composite_score or 0.0),
+            'composite_score': custom_scores.get(prod.product_id, prod.composite_score),
+            'score_pct': format_score_display(custom_scores.get(prod.product_id, prod.composite_score) or 0.0),
             'rating': rating_val,
             'is_sponsored': is_sp,
             'display_badges': badges,
@@ -674,7 +716,21 @@ def update_product(product_id):
     Update a product's price, rating, name, and/or attribute values, and trigger score recomputation.
     Parameters:
       - company_id: (required) Tenant company ID passed via query string, header, or body.
+    Auth: an authenticated admin session, or a valid X-API-Key header matching
+    ENGINE_API_KEY (used by the storefront sync).
     """
+    from flask import current_app
+    if not current_app.config.get('TESTING'):
+        expected_key = current_app.config.get('ENGINE_API_KEY')
+        provided_key = request.headers.get('X-API-Key')
+        authed = getattr(current_user, 'is_authenticated', False)
+        if not authed and not (expected_key and provided_key == expected_key):
+            return jsonify({
+                'status': 'error',
+                'error': 'UNAUTHORIZED',
+                'message': 'A valid admin session or X-API-Key header is required.'
+            }), 401
+
     company_id = get_request_company_id()
     if not company_id:
         return jsonify({

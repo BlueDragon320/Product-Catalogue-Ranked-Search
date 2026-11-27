@@ -1,5 +1,5 @@
 from functools import wraps
-from flask import render_template, redirect, url_for, flash, request, session, g
+from flask import render_template, redirect, url_for, flash, request, session, g, current_app
 from flask_login import login_required, current_user
 from app import db
 from app.models import Company, Category, Attribute, Product, ProductAttrValue, SponsoredPlacement, User, SearchLog
@@ -370,6 +370,18 @@ def list_attributes(category_id):
     stats = get_category_stats(category_id)
     return render_template('admin/attribute_list.html', category=category, attributes=attributes, stats=stats)
 
+def _warn_if_weights_not_100(category_id):
+    """Flash a warning when a category's active attribute weights don't total 100%.
+    Doesn't block the save, so weights can be rebalanced one attribute at a time."""
+    stats = get_category_stats(category_id)
+    if stats and not stats.get('is_weight_valid', True):
+        flash(
+            f"Active attribute weights now total {stats['total_weight']}% (should be 100%). "
+            f"Adjust the remaining attributes so the category sums to 100%.",
+            'warning'
+        )
+
+
 @admin.route('/category/<int:category_id>/attribute/new', methods=['GET', 'POST'])
 @company_required
 def new_attribute(category_id):
@@ -404,6 +416,7 @@ def new_attribute(category_id):
         db.session.add(attr)
         db.session.commit()
         flash('Attribute created successfully.', 'success')
+        _warn_if_weights_not_100(category.category_id)
         return redirect(url_for('admin.list_attributes', category_id=category.category_id))
     return render_template('admin/attribute_form.html', form=form, title="New Attribute", category=category)
 
@@ -441,7 +454,14 @@ def edit_attribute(attribute_id):
                 flash('Minimum value must be less than maximum value.', 'danger')
                 return render_template('admin/attribute_form.html', form=form, title="Edit Attribute", category=category)
 
-        attribute.name = form.name.data
+        old_name = attribute.name
+        new_name = form.name.data
+        # Keep the category's storefront display-badge references in sync on rename.
+        if category.display_attr_1 == old_name:
+            category.display_attr_1 = new_name
+        if category.display_attr_2 == old_name:
+            category.display_attr_2 = new_name
+        attribute.name = new_name
         attribute.data_type = data_type
         attribute.min_value = min_val
         attribute.max_value = max_val
@@ -451,6 +471,7 @@ def edit_attribute(attribute_id):
         from app.ranking.engine import recompute_category_scores
         recompute_category_scores(attribute.category_id, db.session, Product, Attribute, ProductAttrValue)
         flash('Attribute updated successfully.', 'success')
+        _warn_if_weights_not_100(attribute.category_id)
         return redirect(url_for('admin.list_attributes', category_id=category.category_id))
     return render_template('admin/attribute_form.html', form=form, title="Edit Attribute", category=category)
 
@@ -527,6 +548,10 @@ def sync_product_to_storefront(product_id, name, category_name, price, image_url
     import sqlite3
     import logging
 
+    # Never touch the real storefront database while running the test suite.
+    if current_app.config.get('TESTING'):
+        return
+
     candidate_db_paths = [
         os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', 'e-commerce-website', 'instance', 'noise_ecommerce.db')),
         os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', 'ECommerce-Site', 'instance', 'noise_ecommerce.db')),
@@ -547,12 +572,22 @@ def sync_product_to_storefront(product_id, name, category_name, price, image_url
             conn = sqlite3.connect(db_path, timeout=5.0)
             cur = conn.cursor()
 
-            # Check if product exists by id or name
-            cur.execute(
-                "SELECT id, slug FROM products WHERE id = ? OR LOWER(name) = LOWER(?)",
-                (product_id, name.strip() if name else "")
-            )
-            row = cur.fetchone()
+            # Match by name first (storefront and engine ids are NOT guaranteed
+            # to line up, so matching on id can rename the wrong product).
+            # Fall back to id only when no product with this name exists.
+            row = None
+            if name:
+                cur.execute(
+                    "SELECT id, slug FROM products WHERE LOWER(name) = LOWER(?)",
+                    (name.strip(),)
+                )
+                row = cur.fetchone()
+            if row is None:
+                cur.execute(
+                    "SELECT id, slug FROM products WHERE id = ?",
+                    (product_id,)
+                )
+                row = cur.fetchone()
 
             if row:
                 existing_id = row[0]
@@ -575,9 +610,9 @@ def sync_product_to_storefront(product_id, name, category_name, price, image_url
                 description = f"{name} - {category_name}" if category_name else name
                 insert_price = price if price is not None else 1999.0
                 cur.execute(
-                    """INSERT INTO products 
-                    (id, name, slug, category, price, image_url, description, rating, review_count, in_stock, is_featured, is_sponsored, created_at) 
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 100, 1, 0, 0, datetime('now'))""",
+                    """INSERT INTO products
+                    (id, name, slug, category, price, image_url, description, rating, review_count, battery_life, anc, in_stock, is_featured, is_sponsored, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 100, 0.0, 0, 1, 0, 0, datetime('now'))""",
                     (product_id, name, slug, category_name or 'Electronics', insert_price, image_url, description, rating if rating is not None else 4.2)
                 )
 

@@ -116,3 +116,64 @@ def test_sponsor_active(app):
         from app.ranking.helpers import get_active_sponsored_products
         active = get_active_sponsored_products(category.category_id, Product, SponsoredPlacement)
         assert len(active) == 1
+
+
+def test_sponsor_slot_position_respected(app):
+    """A sponsor with target slot_position=6 lands in capped slot 6, not slot 1."""
+    with app.app_context():
+        company = Company(name='Slot Co')
+        db.session.add(company)
+        db.session.commit()
+        category = Category(name='Slotted', company_id=company.company_id)
+        db.session.add(category)
+        db.session.commit()
+
+        products = []
+        for i in range(10):
+            p = Product(name=f'Product {i}', category_id=category.category_id, composite_score=1.0 - i * 0.05)
+            db.session.add(p)
+            products.append(p)
+        db.session.commit()
+
+        sponsor = products[7]
+        sponsor.slot_position = 6  # desired target slot
+        results = insert_sponsored_placements(products, [sponsor], slots_per_group=5)
+
+        sponsor_positions = [r['position'] for r in results if r['is_sponsored']]
+        assert sponsor_positions == [6]
+        assert results[5]['is_sponsored'] is True
+        assert results[5]['product'].product_id == sponsor.product_id
+        # Position 1 must be organic, not the sponsor.
+        assert results[0]['is_sponsored'] is False
+
+
+def test_sponsor_no_overflow_when_organics_exhausted(app):
+    """Leftover sponsors are not appended once organic results run out (no S,O,O,O,S)."""
+    with app.app_context():
+        company = Company(name='Overflow Co')
+        db.session.add(company)
+        db.session.commit()
+        category = Category(name='Narrow', company_id=company.company_id)
+        db.session.add(category)
+        db.session.commit()
+
+        products = []
+        for i in range(5):
+            p = Product(name=f'Product {i}', category_id=category.category_id, composite_score=1.0 - i * 0.1)
+            db.session.add(p)
+            products.append(p)
+        db.session.commit()
+
+        # 3 organics, 2 sponsors, both wanting the front.
+        sponsored = [products[3], products[4]]
+        results = insert_sponsored_placements(products, sponsored, slots_per_group=5)
+
+        # Never more than 1 sponsor per group of 5.
+        for i in range(0, len(results), 5):
+            chunk = results[i:i + 5]
+            assert sum(1 for r in chunk if r['is_sponsored']) <= 1
+        # The second sponsor must not be appended at the tail.
+        assert results[-1]['is_sponsored'] is False
+        # All 3 organics are present.
+        organic_ids = {r['product'].product_id for r in results if not r['is_sponsored']}
+        assert organic_ids == {products[0].product_id, products[1].product_id, products[2].product_id}

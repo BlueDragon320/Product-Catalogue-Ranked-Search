@@ -1,6 +1,6 @@
 from flask_wtf import FlaskForm
 from wtforms import StringField, SubmitField, SelectField, FloatField, BooleanField, IntegerField, DateField, PasswordField
-from wtforms.validators import DataRequired, InputRequired, Length, NumberRange, Email, Optional, EqualTo
+from wtforms.validators import DataRequired, InputRequired, Length, NumberRange, Email, Optional, EqualTo, ValidationError
 
 
 class CompanyForm(FlaskForm):
@@ -38,6 +38,10 @@ class SponsorForm(FlaskForm):
     start_date = DateField('Start Date', validators=[DataRequired()])
     end_date = DateField('End Date', validators=[DataRequired()])
     submit = SubmitField('Save Placement')
+
+    def validate_end_date(self, field):
+        if self.start_date.data and field.data and field.data < self.start_date.data:
+            raise ValidationError('End date cannot be before the start date.')
 
 class UserPasswordResetForm(FlaskForm):
     """Form for platform administrator to reset a company user's password."""

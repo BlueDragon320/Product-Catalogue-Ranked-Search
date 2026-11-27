@@ -10,7 +10,7 @@ Author: Dev-A (Vaibhav) | Phase: P8/P9 | Feature: Insights Engine & Multi-Tenanc
 from datetime import date, datetime, timezone
 from flask import render_template, request, redirect, url_for, flash, jsonify, session
 from flask_login import login_required, current_user
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from app import db
 from app.models import Category, Product, Attribute, ProductAttrValue, SponsoredPlacement, SearchLog, Company
 from app.ranking.helpers import apply_tiebreak_sort, format_score_display
@@ -75,6 +75,7 @@ def index():
             current_sponsor_ratio=0.0,
             is_cap_compliant=True,
             recent_queries=[],
+            total_searches_logged=0,
             scoped_company=scoped_company,
             format_score=format_score_display
         )
@@ -159,7 +160,7 @@ def index():
     # 1. Interactive Product Search & Dynamic Weighted Ranking
     # -------------------------------------------------------------------------
     search_results = []
-    if search_query or is_filtering:
+    if search_query or is_filtering or selected_category_id:
         if search_query:
             query_filter = Product.name.ilike(f'%{search_query}%')
             if scoped_company_id is not None:
@@ -230,19 +231,25 @@ def index():
         active_sponsors = sponsor_q.all()
         sponsored_pids = {sp.product_id for sp in active_sponsors}
 
-        # Track search hit count on matched products and log query
+        # Build the ranked result rows. Count a product hit only for an actual
+        # query or attribute filter, so simply opening a category view doesn't
+        # inflate search_count.
+        count_this_hit = bool(search_query or is_filtering)
         for rank_idx, prod in enumerate(ranked_matches, start=1):
-            prod.search_count = (prod.search_count or 0) + 1
+            if count_this_hit:
+                prod.search_count = (prod.search_count or 0) + 1
             search_results.append({
                 'product': prod,
                 'rank': rank_idx,
                 'is_sponsored': (prod.product_id in sponsored_pids) or bool(getattr(prod, 'is_sponsored', False))
             })
 
-        # Record in SearchLog
+        # Record in SearchLog, scoped to the viewing tenant so no-category searches
+        # still show up in their analytics.
         log_entry = SearchLog(
             query_text=search_query or (f"[Filter:attr={filter_attr_id}]" if filter_attr_id else "*"),
             category_id=selected_category_id,
+            company_id=scoped_company_id,
             results_count=len(search_results),
             searched_at=datetime.now(timezone.utc)
         )
@@ -269,8 +276,15 @@ def index():
     # -------------------------------------------------------------------------
     category_insights = []
     if scoped_company_id is not None:
-        total_searches_logged = SearchLog.query.filter(SearchLog.category_id.in_(scoped_cat_ids)).count()
+        # Include this tenant's logs that carry no category (e.g. storefront
+        # searches with no category selected) as well as category-scoped ones.
+        tenant_log_filter = or_(
+            SearchLog.company_id == scoped_company_id,
+            SearchLog.category_id.in_(scoped_cat_ids)
+        )
+        total_searches_logged = SearchLog.query.filter(tenant_log_filter).count()
     else:
+        tenant_log_filter = None
         total_searches_logged = SearchLog.query.count()
 
     for cat in all_categories:
@@ -322,7 +336,16 @@ def index():
 
     active_sponsorships = sponsor_audit_q.all()
     total_products_count = product_count_q.count()
-    active_sponsor_count = len(active_sponsorships)
+
+    # Count distinct sponsored PRODUCTS (a product can hold several placements),
+    # plus any flagged via is_sponsored. This is a catalogue-level share, not the
+    # per-page 1:5 interleave cap, which the ranking API enforces separately.
+    sponsored_product_ids = {sp.product_id for sp in active_sponsorships}
+    flagged_q = Product.query.filter(Product.is_sponsored == True)
+    if scoped_company_id is not None:
+        flagged_q = flagged_q.filter(Product.category_id.in_(scoped_cat_ids))
+    sponsored_product_ids.update(p.product_id for p in flagged_q.all())
+    active_sponsor_count = len(sponsored_product_ids)
 
     current_sponsor_ratio = round((active_sponsor_count / total_products_count * 100), 1) if total_products_count > 0 else 0
     is_cap_compliant = current_sponsor_ratio <= 20.0
@@ -332,7 +355,7 @@ def index():
     # -------------------------------------------------------------------------
     recent_query_q = SearchLog.query
     if scoped_company_id is not None:
-        recent_query_q = recent_query_q.filter(SearchLog.category_id.in_(scoped_cat_ids))
+        recent_query_q = recent_query_q.filter(tenant_log_filter)
     recent_queries = recent_query_q.order_by(SearchLog.searched_at.desc()).limit(10).all()
 
     return render_template(
@@ -354,6 +377,7 @@ def index():
         current_sponsor_ratio=current_sponsor_ratio,
         is_cap_compliant=is_cap_compliant,
         recent_queries=recent_queries,
+        total_searches_logged=total_searches_logged,
         scoped_company=scoped_company,
         format_score=format_score_display
     )

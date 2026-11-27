@@ -1064,6 +1064,93 @@ def test_rating_sync_and_api_search_rating(client, app, tmp_path, monkeypatch):
         assert detail_data['rating'] == 4.6
 
 
+def test_api_custom_weights_return_personalised_scores(client, app):
+    """custom_weights must re-rank AND return the recomputed scores, not the stored ones."""
+    with app.app_context():
+        co = Company(name='Personalise Co')
+        db.session.add(co)
+        db.session.commit()
+        cat = Category(name='Audio', company_id=co.company_id)
+        db.session.add(cat)
+        db.session.commit()
+
+        a_sound = Attribute(category_id=cat.category_id, name='Sound', min_value=0, max_value=10, weight=50.0)
+        a_batt = Attribute(category_id=cat.category_id, name='Battery', min_value=0, max_value=10, weight=50.0)
+        db.session.add_all([a_sound, a_batt])
+        db.session.commit()
+
+        # p_sound is great on Sound, weak on Battery; p_batt is the opposite.
+        p_sound = Product(name='Sound King', category_id=cat.category_id, composite_score=0.5)
+        p_batt = Product(name='Battery King', category_id=cat.category_id, composite_score=0.5)
+        db.session.add_all([p_sound, p_batt])
+        db.session.commit()
+
+        db.session.add_all([
+            ProductAttrValue(product_id=p_sound.product_id, attribute_id=a_sound.attribute_id, raw_value=10.0, normalized_value=1.0),
+            ProductAttrValue(product_id=p_sound.product_id, attribute_id=a_batt.attribute_id, raw_value=0.0, normalized_value=0.0),
+            ProductAttrValue(product_id=p_batt.product_id, attribute_id=a_sound.attribute_id, raw_value=0.0, normalized_value=0.0),
+            ProductAttrValue(product_id=p_batt.product_id, attribute_id=a_batt.attribute_id, raw_value=10.0, normalized_value=1.0),
+        ])
+        db.session.commit()
+
+        # Weight Sound 100% -> Sound King should rank first with score ~1.0 (not the stored 0.5).
+        resp = client.post(
+            f'/api/v1/search?company_id={co.company_id}&category_id={cat.category_id}',
+            json={'custom_weights': {'Sound': 100.0, 'Battery': 0.0}}
+        )
+        assert resp.status_code == 200
+        results = resp.get_json()['results']
+        assert results[0]['name'] == 'Sound King'
+        # The returned composite_score reflects the custom weighting, not the stored 0.5.
+        assert results[0]['composite_score'] > 0.9
+        assert results[-1]['composite_score'] < 0.1
+
+
+def test_api_custom_weights_via_get_querystring(client, app):
+    """A GET request passing custom_weights as a JSON string is honoured."""
+    with app.app_context():
+        co = Company(name='GetWeights Co')
+        db.session.add(co)
+        db.session.commit()
+        cat = Category(name='Audio', company_id=co.company_id)
+        db.session.add(cat)
+        db.session.commit()
+        a1 = Attribute(category_id=cat.category_id, name='Sound', min_value=0, max_value=10, weight=50.0)
+        a2 = Attribute(category_id=cat.category_id, name='Battery', min_value=0, max_value=10, weight=50.0)
+        db.session.add_all([a1, a2])
+        db.session.commit()
+        p = Product(name='Only One', category_id=cat.category_id, composite_score=0.5)
+        db.session.add(p)
+        db.session.commit()
+        db.session.add_all([
+            ProductAttrValue(product_id=p.product_id, attribute_id=a1.attribute_id, raw_value=10.0, normalized_value=1.0),
+            ProductAttrValue(product_id=p.product_id, attribute_id=a2.attribute_id, raw_value=0.0, normalized_value=0.0),
+        ])
+        db.session.commit()
+
+        resp = client.get(
+            f'/api/v1/search?company_id={co.company_id}&category_id={cat.category_id}'
+            '&custom_weights=%7B%22Sound%22%3A100%2C%22Battery%22%3A0%7D'
+        )
+        assert resp.status_code == 200
+        results = resp.get_json()['results']
+        assert results[0]['composite_score'] > 0.9
+
+
+def test_sync_to_storefront_is_noop_under_testing(app, monkeypatch):
+    """The test suite must never write into the real storefront database."""
+    import sqlite3
+    from app.admin import routes as admin_routes
+
+    def _boom(*args, **kwargs):
+        raise AssertionError('sqlite3.connect must not be called under TESTING')
+
+    monkeypatch.setattr(sqlite3, 'connect', _boom)
+    with app.app_context():
+        assert app.config.get('TESTING') is True
+        # Would raise via the patched connect if the guard were missing.
+        result = admin_routes.sync_product_to_storefront(1, 'Any Name', 'Audio', 1999.0, None)
+        assert result is None
 
 
 

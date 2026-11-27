@@ -28,9 +28,13 @@ Parameters can be supplied via query string parameters (`GET`) or a JSON payload
 | `filter_min` | `float` | No | `null` | Minimum inclusive attribute value boundary (FR-21). |
 | `filter_max` | `float` | No | `null` | Maximum inclusive attribute value boundary (FR-21). |
 
+> **Seeded data note:** the bundled demo tenant is company `1` ("Noise Official")
+> with categories `4` Wireless Earbuds, `5` Smartwatches, `6` Neckbands,
+> `7` Headphones, `8` Smart Eyewear. Use one of these `category_id` values.
+
 #### Example GET Request
 ```bash
-curl -X GET "http://localhost:5000/api/v1/search?company_id=1&category_id=1&q=sony" \
+curl -X GET "http://localhost:5000/api/v1/search?company_id=1&category_id=4&q=buds" \
      -H "Accept: application/json"
 ```
 
@@ -40,10 +44,12 @@ curl -X POST "http://localhost:5000/api/v1/search" \
      -H "Content-Type: application/json" \
      -d '{
        "company_id": 1,
-       "category_id": 1,
+       "category_id": 4,
        "custom_weights": {
-         "Battery Life": 70.0,
-         "Active Noise Cancellation": 30.0
+         "Battery Life (hours)": 35.0,
+         "Price (INR)": 35.0,
+         "Rating": 15.0,
+         "Active Noise Cancelling": 15.0
        }
      }'
 ```
@@ -54,9 +60,9 @@ curl -X POST "http://localhost:5000/api/v1/search" \
   "status": "success",
   "engine": "Product Catalogue Ranked Search",
   "company_id": 1,
-  "company_name": "Apex Electronics",
-  "query": "sony",
-  "category_id": 1,
+  "company_name": "Noise Official",
+  "query": "buds",
+  "category_id": 4,
   "category_name": "Wireless Earbuds",
   "total_results": 1,
   "limit": 20,
@@ -114,7 +120,7 @@ curl -X GET "http://localhost:5000/api/v1/categories?company_id=1"
 {
   "status": "success",
   "company_id": 1,
-  "company_name": "Apex Electronics",
+  "company_name": "Noise Official",
   "categories": [
     {
       "category_id": 1,
@@ -165,7 +171,7 @@ curl -X GET "http://localhost:5000/api/v1/product/4?company_id=1"
   "product_id": 4,
   "name": "Sony WF-1000XM5",
   "company_id": 1,
-  "company_name": "Apex Electronics",
+  "company_name": "Noise Official",
   "category_id": 1,
   "category_name": "Wireless Earbuds",
   "composite_score": 0.8842,

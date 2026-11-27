@@ -66,6 +66,7 @@
             </div>
         </div>
         <form action="{{ url_for('admin.set_display_attributes', category_id=category.category_id) }}" method="POST" class="d-flex flex-wrap align-items-end gap-3 mt-1">
+            {% if csrf_token %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
             <div class="form-group mb-0" style="min-width: 220px; flex: 1;">
                 <label for="display_attr_1" class="form-label text-xs font-bold font-mono text-muted mb-1 d-block">FEATURE SLOT 1</label>
                 <select name="display_attr_1" id="display_attr_1" class="form-select form-control text-sm">
@@ -165,7 +166,8 @@
                                 <span class="badge badge-secondary text-xs" title="Permanent Default Attribute — Set weight to 0% to disable">Permanent Default</span>
                             {% elif attribute.is_active %}
                             <form action="{{ url_for('admin.deactivate_attribute', attribute_id=attribute.attribute_id) }}" method="POST" class="d-inline">
-                                <button type="submit" class="btn btn-xs btn-outline-danger" onclick="return confirm('Deactivate {{ attribute.name }}? It will no longer affect product scores.');">Deactivate</button>
+                                {% if csrf_token %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+                                <button type="submit" class="btn btn-xs btn-outline-danger" onclick="return confirm('Deactivate ' + {{ attribute.name|tojson }} + '? It will no longer affect product scores.');">Deactivate</button>
                             </form>
                             {% endif %}
                         </div>

@@ -63,54 +63,66 @@ def insert_sponsored_placements(ranked_products: list, sponsored_products: list,
     Returns:
         List of dicts: {'product': Product, 'is_sponsored': bool, 'position': int}
     """
+    import math
+
     results = []
-    def _slot_sort_key(p):
+
+    NO_TARGET = 999999
+
+    def _slot_target(p):
+        """Admin-chosen target slot for a sponsor (lower = earlier). NO_TARGET if unset."""
         try:
             placements = p.sponsored_placements.filter_by(is_active=True).all()
             if placements:
                 return min(sp.slot_position for sp in placements)
         except Exception:
             pass
-        return getattr(p, 'slot_position', 999999)
+        return getattr(p, 'slot_position', NO_TARGET)
 
-    sponsored_queue = sorted(list(sponsored_products), key=_slot_sort_key)
+    def _capped_slot_at_or_after(target):
+        """Smallest capped slot (1, 1+group, 1+2*group, ...) that is >= target."""
+        if target <= 1:
+            return 1
+        k = math.ceil((target - 1) / slots_per_group)
+        return 1 + k * slots_per_group
+
+    sponsored_queue = sorted(list(sponsored_products), key=_slot_target)
     organic_queue = [p for p in ranked_products if p not in sponsored_products]
-    
-    sponsor_idx = 0
+
+    # Assign each sponsor to a capped slot: honour its target slot_position, and
+    # when two sponsors want the same slot, push the later one to the next free one.
+    assigned = {}          # position -> sponsor Product
+    used_slots = set()
+    for p in sponsored_queue:
+        target = _slot_target(p)
+        slot = _capped_slot_at_or_after(target) if target and target < NO_TARGET else 1
+        while slot in used_slots:
+            slot += slots_per_group
+        used_slots.add(slot)
+        assigned[slot] = p
+
     organic_idx = 0
     position = 1
-    
-    while organic_idx < len(organic_queue) or sponsor_idx < len(sponsored_queue):
-        # Check if this position is a sponsored slot
-        is_sponsor_slot = (position - 1) % slots_per_group == 0
-        
-        if is_sponsor_slot and sponsor_idx < len(sponsored_queue):
+    # Only emit sponsor slots while organic results remain to interleave with.
+    # Once the organics run out we stop, so leftover sponsors never overflow the
+    # 1:slots_per_group cap by being appended at the end.
+    while organic_idx < len(organic_queue):
+        sponsor = assigned.get(position)
+        if sponsor is not None:
             results.append({
-                'product': sponsored_queue[sponsor_idx],
+                'product': sponsor,
                 'is_sponsored': True,
                 'position': position
             })
-            sponsor_idx += 1
-        elif organic_idx < len(organic_queue):
+        else:
             results.append({
                 'product': organic_queue[organic_idx],
                 'is_sponsored': False,
                 'position': position
             })
             organic_idx += 1
-        else:
-            # Only sponsors left, append remaining
-            if sponsor_idx < len(sponsored_queue):
-                results.append({
-                    'product': sponsored_queue[sponsor_idx],
-                    'is_sponsored': True,
-                    'position': position
-                })
-                sponsor_idx += 1
-            else:
-                break
         position += 1
-    
+
     return results
 
 

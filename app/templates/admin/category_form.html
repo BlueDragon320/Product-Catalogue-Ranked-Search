@@ -55,7 +55,7 @@
         <p class="text-muted text-sm mb-3">
             Deleting this category removes its criteria weights and configurations. Products associated with it must be deleted first.
         </p>
-        <form action="{{ url_for('admin.delete_category', category_id=category.category_id) }}" method="POST" onsubmit="return confirm('Are you absolutely sure you want to delete {{ category.name }}?');">
+        <form action="{{ url_for('admin.delete_category', category_id=category.category_id) }}" method="POST" onsubmit="return confirm('Are you absolutely sure you want to delete ' + {{ category.name|tojson }} + '?');">
             {% if csrf_token %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
             <button type="submit" class="btn btn-danger btn-sm font-bold">Delete Category Permanently</button>
         </form>
