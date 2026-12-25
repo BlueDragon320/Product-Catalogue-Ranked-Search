@@ -899,7 +899,7 @@ def health():
     """Service health check endpoint."""
     return jsonify({
         "status": "healthy",
-        "service": "Weighted Ranking Engine",
+        "service": "Product Catalogue Ranked Search",
         "version": "2.0"
     }), 200
 

@@ -1,4 +1,4 @@
-# API Reference — Multi-Tenant Product Catalogue Ranked Search
+# API Reference — Product Catalogue Ranked Search
 
 This document outlines the external REST APIs and administrative endpoints provided by the **Product Catalogue Ranked Search**. External organizations can integrate this engine to power product search, multi-criteria attribute scoring, and date-capped sponsored placements across their e-commerce storefronts, SaaS applications, and marketplace platforms.
 

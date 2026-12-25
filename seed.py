@@ -13,7 +13,7 @@ def seed():
     """Seed the database with the complete Noise Official product catalog."""
     app = create_app(os.getenv('FLASK_CONFIG') or 'development')
     with app.app_context():
-        print("🌱 Seeding Weighted Ranking Engine database with Noise Official catalog...")
+        print("🌱 Seeding Product Catalogue Ranked Search database with Noise Official catalog...")
         db.drop_all()
         db.create_all()
 

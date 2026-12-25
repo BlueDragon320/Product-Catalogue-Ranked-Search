@@ -1,6 +1,6 @@
 # Setup & Installation Guide
 
-**Product Catalogue Ranked Search & Sponsored Placement Engine**  
+**Product Catalogue Ranked Search**  
 **Runtime:** Python 3.10+ // Flask // SQLAlchemy  
 
 ---
@@ -125,7 +125,7 @@ Open your browser and navigate to:
 http://127.0.0.1:5000/
 ```
 
-You should see the **Product Catalogue Ranked Search & Sponsored Placement Engine** landing dashboard.
+You should see the **Product Catalogue Ranked Search** landing dashboard.
 
 ---
 

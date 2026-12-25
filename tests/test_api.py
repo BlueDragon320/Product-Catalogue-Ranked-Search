@@ -843,7 +843,7 @@ def test_api_health_endpoint(client):
     assert resp.status_code == 200
     data = resp.get_json()
     assert data['status'] == 'healthy'
-    assert data['service'] == 'Weighted Ranking Engine'
+    assert data['service'] == 'Product Catalogue Ranked Search'
     assert data['version'] == '2.0'
 
 
