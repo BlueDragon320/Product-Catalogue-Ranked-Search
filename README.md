@@ -32,7 +32,7 @@ A multi-tenant, high-precision ranking microservice and catalog intelligence eng
 1. **Clone the repository:**
    ```bash
    git clone <repo-url>
-   cd weighted-ranking-engine
+   cd Product-Catalogue-Ranked-Search
    ```
 
 2. **Create and activate a virtual environment:**
@@ -86,7 +86,7 @@ For complete API documentation, request parameters, and response schemas, see [d
 ## Project Structure
 
 ```
-weighted-ranking-engine/
+Product-Catalogue-Ranked-Search/
 ├── app/
 │   ├── admin/           # Platform superadmin & company hub blueprint
 │   ├── api/             # B2B search REST API & weight validation endpoints
