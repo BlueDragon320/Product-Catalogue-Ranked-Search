@@ -8,7 +8,7 @@
 -- =============================================================================
 
 -- =============================================================================
--- PART 1: SERVICE A — WEIGHTED RANKING ENGINE DATABASE SCHEMA (Port 5000)
+-- PART 1: SERVICE A — Product Catalogue Ranked Search DATABASE SCHEMA (Port 5000)
 -- Database Name: ranking_engine
 -- =============================================================================
 
