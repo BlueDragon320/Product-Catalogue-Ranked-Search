@@ -8,6 +8,9 @@ def test_home_page(client):
     """Test that the home page loads."""
     response = client.get('/')
     assert response.status_code == 200
+    assert b'<title>Product Catalogue Ranked Search</title>' in response.data
+    assert b'<span class="brand-name">Product Catalogue Ranked Search</span>' in response.data
+    assert b'RANK_ENGINE' not in response.data
 
 def test_login_page_loads(client):
     """Test that login page loads."""

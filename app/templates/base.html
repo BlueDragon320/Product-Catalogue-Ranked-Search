@@ -19,8 +19,7 @@
         <nav class="navbar container">
             <div class="nav-brand">
                 <a href="{{ url_for('main.index') }}" class="brand-link">
-                    <span class="brand-mark">[R//E]</span>
-                    <span class="brand-name">RANK_ENGINE</span>
+                    <span class="brand-name">Product Catalogue Ranked Search</span>
                 </a>
             </div>
             
@@ -28,13 +27,13 @@
                 <li><a href="{{ url_for('main.index') }}" class="nav-link">Home</a></li>
                 <li><a href="{{ url_for('insights.index') }}" class="nav-link">Insights</a></li>
                 {% if current_user.is_authenticated %}
-                    <li><a href="http://localhost:8000/admin" class="nav-link" target="_blank">Store Dashboard ↗</a></li>
+                    <li><a href="http://localhost:8000/admin" class="nav-link" target="_blank">Store Dashboard â†—</a></li>
                     {% if current_user.is_superadmin %}
                         <li><a href="{{ url_for('admin.index') }}" class="nav-link nav-link-admin">Platform Admin</a></li>
                         {% if session.get('inspect_company_id') %}
                             <li>
                                 <span class="badge badge-warning text-xs font-mono">
-                                    INSPECTING TENANT &bull; <a href="{{ url_for('admin.exit_inspect') }}" style="color: inherit; text-decoration: underline;">EXIT [×]</a>
+                                    INSPECTING TENANT &bull; <a href="{{ url_for('admin.exit_inspect') }}" style="color: inherit; text-decoration: underline;">EXIT [Ã—]</a>
                                 </span>
                             </li>
                         {% endif %}
@@ -66,10 +65,10 @@
                 {% for category, message in messages %}
                     <div class="alert alert-{{ category if category != 'error' else 'danger' }}">
                         <span class="alert-icon">
-                            {% if category == 'success' %}✓
-                            {% elif category in ['danger', 'error'] %}✕
-                            {% elif category == 'warning' %}⚠
-                            {% else %}ℹ{% endif %}
+                            {% if category == 'success' %}âœ“
+                            {% elif category in ['danger', 'error'] %}âœ•
+                            {% elif category == 'warning' %}âš 
+                            {% else %}â„¹{% endif %}
                         </span>
                         <span>{{ message }}</span>
                     </div>
